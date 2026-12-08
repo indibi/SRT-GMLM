@@ -5,7 +5,7 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --gpus=v100:4
 #SBATCH --mem=64G
-#SBATCH --time=11:00:00
+#SBATCH --time=24:00:00
 #SBATCH --mail-type=ALL
 #SBATCH --mail-user=indibimu@msu.edu
 #SBATCH --output=./slurm_logs/%x-%A_%a.SLURMout
@@ -15,12 +15,11 @@
 # ------------------------------------------------------------------------------
 # 3 jobs are submitted via SLURM array with 1 sbatch command.
 # Each of the 3 jobs is guaranteed 4 dedicated GPUs (v100:4 or h200:4).
+# Usage:
+#   sbatch regsearch_exp_v5_expanded.sb <SEED>
 # ------------------------------------------------------------------------------
 
 # Array of configuration files for Experiment 1 (cardinalities 4, 8, 16)
-# "eg1-ltr_sp_t_logreg_v5_expanded.yaml"
-# "eg1-ltr_sp_t_logreg_c8_v5_expanded.yaml"
-# "eg1-ltr_sp_t_logreg_c16_v5_expanded.yaml"
 CONFIGS=(
     "eg1-spltr_logreg_c4.yaml"
     "eg1-spltr_logreg_c8.yaml"
@@ -31,16 +30,21 @@ CONFIGS=(
 if [ -n "${SLURM_ARRAY_TASK_ID}" ]; then
     CONFIG="${CONFIGS[$SLURM_ARRAY_TASK_ID]}"
 else
-    CONFIG="${1:-eg1-ltr_sp_t_logreg_v5_expanded.yaml}"
+    CONFIG="${1:-eg1-spltr_logreg_c4.yaml}"
 fi
 
+# Resolve repo root relative to submit dir (or fallback to /mnt/research/ATD/SRT-GMLM)
+SCRIPT_DIR="${SLURM_SUBMIT_DIR:-/mnt/research/ATD/SRT-GMLM/srt_gmlm_icassp_exps/synthetic}"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+
 # Ensure SLURM logs directory exists
-mkdir -p ./slurm_logs
+mkdir -p "${SCRIPT_DIR}/slurm_logs"
 
 echo "================================================================================"
 echo "Job Name:              ${SLURM_JOB_NAME}"
 echo "Job ID:                ${SLURM_JOB_ID} (Array: ${SLURM_ARRAY_JOB_ID:-N/A}_${SLURM_ARRAY_TASK_ID:-N/A})"
 echo "Node:                  $(hostname)"
+echo "Repo Root:             ${REPO_ROOT}"
 echo "Config File:           ${CONFIG}"
 echo "CUDA_VISIBLE_DEVICES:  ${CUDA_VISIBLE_DEVICES}"
 echo "Start Time:            $(date)"
@@ -49,25 +53,27 @@ echo "==========================================================================
 # Purge current modules and load required environment
 module purge
 module load powertools CUDA/12.6.0
-source /mnt/research/ATD/tensor_regression/t-regs/.venv/bin/activate
+source "${REPO_ROOT}/.venv/bin/activate"
 
-cd /mnt/research/ATD/tensor_regression/experiments/synthetic
+cd "${SCRIPT_DIR}"
 
-# Determine seed (checks $1 positional argument, or SEED env var, defaults to positive 8)
-# Note: In bash, "${VAR:-8}" means "if VAR is unset, default to 8". It is positive 8, not -8.
+# Determine seed and forward extra CLI arguments (defaults to 8)
 if [ -n "$1" ]; then
     if [[ "$1" == *.yaml ]]; then
         CONFIG="$1"
         SEED="${2:-${SEED:-8}}"
+        EXTRA_ARGS=("${@:3}")
     else
         SEED="$1"
+        EXTRA_ARGS=("${@:2}")
     fi
 else
     SEED="${SEED:-8}"
+    EXTRA_ARGS=()
 fi
 
-# Run the v5 experiment runner with 4 GPUs allocated to this job
-python tregs_bcd_v5_w_regsearch_exp.py --config "${CONFIG}" --seeds "${SEED}"
+# Run the ICASSP experiment runner with 4 GPUs allocated to this job
+python tregs_bcd_v5_w_regsearch_exp.py --config "${CONFIG}" --seeds "${SEED}" "${EXTRA_ARGS[@]}"
 
 # Print resource information
 scontrol show job "${SLURM_JOB_ID}"

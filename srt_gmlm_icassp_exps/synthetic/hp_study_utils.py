@@ -1,46 +1,21 @@
-# from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
-from copy import deepcopy
-from collections import defaultdict
-from typing import Any, Dict, Optional, Callable
-from time import perf_counter
+"""Data generation and TuckerRegressorBCD model builder utilities for synthetic experiments."""
 
-
-# import wandb
-from dask.distributed import Client, as_completed
-import networkx as nx
-import torch
 import numpy as np
-# import numpy.linalg as npla
-# import pandas as pd
-# from sklearn.metrics import (f1_score, precision_score, recall_score, 
-#                              roc_auc_score, precision_recall_curve, auc,
-#                              roc_curve)
-from sklearn.model_selection import KFold
-# from tqdm import tqdm
-import optuna
 import omegaconf as oc
 from omegaconf import OmegaConf
+import torch
 
-# from t_regs.manifolds import Steifel, Euclidean, GeneralizedSteifel
-# from t_regs.solvers.manifold.minimax_problem import MinimaxProblem
-# from t_regs.solvers.manifold.rada import RADA_RGD
-# from t_regs.solvers.manifold import RiemmannianGradientDescent as RGD
-# from t_regs.solvers.manifold.line_searcher import ArmijoPointSearch
-from t_regs.models.regression.tucker_nn_regressor import TuckerRegressor
-# from t_regs.models.regression.tucker_nn_bcd_v2 import TuckerRegressorBCD
-# from t_regs.models.regression.tucker_nn_bcd_v5 import TuckerRegressorBCD as TuckerRegressorBCDV5
 from t_regs.models.regression.tucker_nn_bcd import TuckerRegressorBCD
 from t_regs.models.regression.tucker_nn_bcd import TuckerRegressorBCD as TuckerRegressorBCDV5
-
+from t_regs.models.regression.tucker_nn_regressor import TuckerRegressor
 from t_regs.synthetic_data.generate_lr_data import (
-    generate_sparse_low_tucker_rank_tensor,
     generate_low_rank_data,
-    generate_smooth_low_tucker_rank_tensor
-    )
+    generate_sparse_low_tucker_rank_tensor,
+)
 from t_regs.synthetic_data.regression import (
     generate_tensor_regression_predictors,
-    generate_tensor_regression_response
-    )
+    generate_tensor_regression_response,
+)
 
 
 def fit_and_evaluate(
@@ -206,181 +181,4 @@ def get_data(data_cfg: oc.DictConfig) -> dict[str, np.ndarray]:
         'X_test': X_test,
         'y_test': y_test,
     }
-
-class HyperparameterStudy:
-    def __init__(
-        self,
-        config: oc.DictConfig,
-        devices: list[str] = ['cuda' if torch.cuda.is_available() else 'cpu'],
-        overwrite: bool = False
-        ):
-        self.config = config
-        self.devices = devices
-
-        study_name = config.study_header.study_name
-        storage = config.study_header.storage
-        # check if storage exists
-        studies = optuna.study.get_all_study_names(storage=storage)
-        if study_name in studies and overwrite:
-            print(f"Study {study_name} already exists. Deleting it and creating a new one.")
-            optuna.delete_study(study_name=study_name, storage=storage)
-        if len(config.study_config.directions) > 1:
-            self._study = optuna.study.create_study(
-                study_name=study_name,
-                storage=storage,
-                directions=config.study_config.directions,
-                sampler=config.study_config.sampler,
-                pruner=config.study_config.pruner,
-                load_if_exists=True
-            )
-        else:
-            self._study = optuna.study.create_study(
-                study_name=study_name,
-                storage=storage,
-                direction=config.study_config.directions[0],
-                sampler=config.study_config.sampler,
-                pruner=config.study_config.pruner,
-                load_if_exists=True
-            )
-        objective_names = OmegaConf.to_object(
-            config.study_config.objective_config.objective_names
-            )
-        self._study.set_metric_names(objective_names)
-        self._study.set_user_attr(
-            'config',
-            OmegaConf.to_container(config, resolve=False)
-            # OmegaConf.to_yaml(config)
-            )
-
-    def run_study(self):
-        objective = StudyObjective(
-            objective_cfg=self.config.study_config.objective_config,
-            model_cfg=self.config.model_cfg,
-            data_cfg=self.config.data,
-            devices=self.devices
-        )
-        print(f"Starting hyper-parameter study: {self._study.study_name}.")
-        self._study.optimize(
-            objective,
-            n_trials=self.config.study_config.n_trials,
-            show_progress_bar=True,
-            )
-
-        best_trial = self._study.best_trial
-        print(f"Best trial: {best_trial.number}")
-        print(f"Best value: {best_trial.value}")
-        print("Best hyper-parameters:")
-        for key, value in best_trial.params.items():
-            print(f"    {key}: {value}")
-
-        df = self._study.trials_dataframe()
-        df.columns = [col.replace('user_attrs_', '') for col in df.columns]
-        results_dir = self.config.study_header.results_dir
-        study_name = self.config.study_header.study_name
-        group_name = self.config.study_header.group_name
-        results_path = f"{results_dir}/{group_name}/{study_name}_results.csv"
-        df.to_csv(results_path, index=False)
-        print(f"Study results saved to {results_path}.")
-
-
-class StudyObjective:
-    def __init__(self,
-        objective_cfg: oc.DictConfig,
-        model_cfg: oc.DictConfig,
-        data_cfg: oc.DictConfig,
-        devices: list[str]
-        ):
-        self.objective_cfg = objective_cfg
-        self.model_cfg = model_cfg
-        self.data_cfg = data_cfg
-        self.devices = devices
-
-        self._data = get_data(data_cfg)
-        self._n_samples = data_cfg.n_train
-        self._indices = np.arange(self._n_samples)
-        self._client = Client(n_workers=len(devices), threads_per_worker=2)
-
-        if objective_cfg.split.type == 'k-fold':
-            self._splitter = KFold(
-                n_splits=objective_cfg.split.n_splits,
-                shuffle=False,
-            )
-        else:
-            raise NotImplementedError(
-                f"Data splitting method {objective_cfg.split} is not implemented."
-            )
-
-    def __call__(self, trial: optuna.Trial) -> float:
-        hparams = self._ask_hyper_parameters(trial)
-        model_cfg_copy = deepcopy(self.model_cfg)
-        
-        for hp_key, hp_value in hparams.items():
-            if hp_key in self.objective_cfg.hp_to_model_cfg_keys.keys():
-                for model_cfg_key in self.objective_cfg.hp_to_model_cfg_keys[hp_key]:
-                    OmegaConf.update(model_cfg_copy, model_cfg_key, hp_value)
-
-        if self.objective_cfg.split.type == 'k-fold':
-            kf = self._splitter
-            indices = self._indices
-
-            results = defaultdict(list)
-            # with ThreadPoolExecutor(max_workers=len(self.devices)) as executor:
-            # futures = []
-            for f_idx, (train_idx, val_idx) in enumerate(kf.split(indices)):
-                X_train = self._data['X'][train_idx]
-                X_val = self._data['X'][val_idx]
-                y_train = self._data['y'][train_idx].reshape(-1,1)
-                y_val = self._data['y'][val_idx].reshape(-1,1)
-                device = self.devices[f_idx % len(self.devices)]
-                # future = self._client.submit(# executor.submit(
-                result = fit_and_evaluate(
-                    X_train,
-                    y_train,
-                    X_val,
-                    y_val,
-                    model_cfg_copy,
-                    device,
-                    )
-                # futures.append(future)
-                for k,v in result.items():
-                    results[k].append(v)
-                if f_idx == 1:
-                    break
-            # for future in as_completed(futures):
-            #     result = future.result()
-            #     for k,v in result.items():
-            #         results[k].append(v)
-            mean_results = {
-                f'mean_{k}': np.mean(results[k]) for k in results.keys()
-            }
-            std_results = {
-                f'std_{k}': np.std(results[k]) for k in results.keys()
-            }
-            summary_results = {**mean_results, **std_results}
-            for k, v in summary_results.items():
-                trial.set_user_attr(k, v)
-            return summary_results['mean_val_score']
-        else:
-            raise NotImplementedError(
-                f"Data splitting method {self.objective_cfg.split} is not implemented."
-            )
-
-
-    def _ask_hyper_parameters(self, trial: optuna.Trial) -> dict[str, Any]:
-        hparams = {}
-        for hp_key, hp_cfg in self.objective_cfg.distributions.items():
-            if hp_cfg['type'] == 'int':
-                hparams[hp_key] = trial.suggest_int(
-                    hp_key, **hp_cfg['kwargs']
-                    )
-            elif hp_cfg['type'] == 'float':
-                hparams[hp_key] = trial.suggest_float(
-                    hp_key, **hp_cfg['kwargs']
-                    )
-            elif hp_cfg['type'] == 'categorical':
-                hparams[hp_key] = trial.suggest_categorical(
-                    hp_key, **hp_cfg['kwargs']
-                    )
-        return hparams
-
 

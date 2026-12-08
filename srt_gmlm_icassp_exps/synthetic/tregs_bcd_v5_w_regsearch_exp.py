@@ -28,8 +28,8 @@ from hp_study_utils import get_data, get_model_v5
 from benchmark_models import run_benchmark
 
 from t_regs.models.regression.tucker_nn_regressor import TuckerRegressor
-from t_regs.models.regression.tucker_nn_bcd_v5 import TuckerRegressorBCD
-from t_regs.models.regression.tucker.treg_nn_bcd_v5_model_selection import TuckerBCDRegularizerSearchV5 as TuckerBCDRegularizerSearch
+from t_regs.models.regression.tucker_nn_bcd import TuckerRegressorBCD
+from t_regs.models.regression.tucker.treg_nn_bcd_model_selection import TuckerBCDRegularizerSearch
 
 
 def parse_and_load_exp_config():
