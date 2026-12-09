@@ -2353,7 +2353,7 @@ requires-dist = [
     { name = "python-dotenv" },
     { name = "scikit-learn", specifier = "==1.8.0" },
     { name = "scipy", specifier = "==1.17.1" },
-    { name = "t-regs", git = "https://github.com/indibi/t-regs.git?rev=srt_gmlm_icassp" },
+    { name = "t-regs", editable = "/mnt/research/ATD/tensor_regression/t-regs" },
     { name = "tqdm" },
     { name = "typer" },
     { name = "wandb", specifier = "==0.25.1" },
@@ -2388,7 +2388,7 @@ wheels = [
 [[package]]
 name = "t-regs"
 version = "0.1.0"
-source = { git = "https://github.com/indibi/t-regs.git?rev=srt_gmlm_icassp#3acb65905708cf3612f669d94b1ab4fec1586e25" }
+source = { editable = "/mnt/research/ATD/tensor_regression/t-regs" }
 dependencies = [
     { name = "einops" },
     { name = "ipykernel" },
@@ -2407,6 +2407,64 @@ dependencies = [
     { name = "torchvision", version = "0.28.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
     { name = "torchvision", version = "0.28.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin' and sys_platform != 'linux'" },
     { name = "torchvision", version = "0.28.0+cu126", source = { registry = "https://download.pytorch.org/whl/cu126" }, marker = "sys_platform == 'linux'" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "einops", specifier = ">=0.8.1" },
+    { name = "ipykernel", specifier = ">=7.1.0" },
+    { name = "jupyterlab", specifier = ">=4.4.10" },
+    { name = "matplotlib", specifier = ">=3.10.7" },
+    { name = "networkx", specifier = ">=3.5" },
+    { name = "numpy", specifier = ">=2.3.4" },
+    { name = "pandas", specifier = ">=2.3.3" },
+    { name = "python-dotenv", specifier = ">=1.2.3" },
+    { name = "scikit-learn", specifier = ">=1.7.2" },
+    { name = "scipy", specifier = ">=1.16.3" },
+    { name = "tensorboard", specifier = "==2.20.0" },
+    { name = "torch", marker = "sys_platform != 'linux'", specifier = "==2.13.0", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "torch", marker = "sys_platform == 'linux'", specifier = "==2.13.0", index = "https://download.pytorch.org/whl/cu126" },
+    { name = "torchvision", marker = "sys_platform != 'linux'", specifier = ">=0.22.1", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "torchvision", marker = "sys_platform == 'linux'", specifier = ">=0.22.1", index = "https://download.pytorch.org/whl/cu126" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "bokeh", specifier = ">=3.8.0" },
+    { name = "cookiecutter-data-science", specifier = ">=2.3.0" },
+    { name = "dask", extras = ["distributed"], specifier = ">=2025.10.0" },
+    { name = "geopandas", specifier = ">=1.1.1" },
+    { name = "hydra-core", specifier = ">=1.3.2" },
+    { name = "ipykernel", specifier = ">=7.1.0" },
+    { name = "ipympl", specifier = ">=0.10.0" },
+    { name = "ipywidgets", specifier = ">=8.1.8" },
+    { name = "nx-cugraph-cu12", specifier = ">=25.10.0" },
+    { name = "omegaconf", specifier = ">=2.3.0" },
+    { name = "optuna", specifier = ">=4.5.0" },
+    { name = "optuna-dashboard", specifier = ">=0.19.0" },
+    { name = "optuna-integration", specifier = ">=4.5.0" },
+    { name = "plotly", specifier = ">=6.4.0" },
+    { name = "pyyaml", specifier = ">=6.0.3" },
+    { name = "ruff", specifier = ">=0.14.5" },
+    { name = "sphinx", specifier = ">=9.0.4" },
+    { name = "tabulate", specifier = ">=0.10.0" },
+    { name = "tqdm", specifier = ">=4.67.1" },
+    { name = "tree-sitter", specifier = ">=0.27.0" },
+    { name = "wandb", specifier = ">=0.22.3" },
+]
+eeg = [
+    { name = "mne", extras = ["hdf"], specifier = ">=1.12.1" },
+    { name = "pyqt5", specifier = ">=5.15.11" },
+]
+neuro-img = [
+    { name = "nibabel", specifier = ">=5.4.2" },
+    { name = "nilearn", specifier = ">=0.13.1" },
+    { name = "nltools", specifier = ">=0.4.7" },
+    { name = "pybids", specifier = ">=0.22.0" },
+]
+test = [
+    { name = "pymanopt", specifier = ">=2.2.1" },
+    { name = "pytest", specifier = ">=9.2.0" },
 ]
 
 [[package]]

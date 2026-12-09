@@ -1,0 +1,54 @@
+#!/bin/bash --login
+#SBATCH --job-name=eeg_v2_flat
+#SBATCH --partition=general-short
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=12
+#SBATCH --mem=24G
+#SBATCH --time=03:00:00
+#SBATCH --output=./slurm_logs/%x-%A_%a.SLURMout
+#SBATCH --error=./slurm_logs/%x-%A_%a.SLURMerr
+#SBATCH --array=0-4
+
+# CPU SLURM Array for EEG-ADHD Nested 5x3 CV Flat Baseline:
+#   - Vectorized-ElasticNet: pure sklearn LogisticRegression(solver="saga") + Optuna (40 trials)
+
+set -euo pipefail
+
+FOLD="${SLURM_ARRAY_TASK_ID:-0}"
+SCRIPT_DIR="${SLURM_SUBMIT_DIR:-/mnt/research/ATD/SRT-GMLM/srt_gmlm_icassp_exps/eeg_adhd/v2}"
+if [ "$(basename "${SCRIPT_DIR}")" = "slurm" ]; then
+    SCRIPT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+fi
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+mkdir -p "${SCRIPT_DIR}/slurm_logs"
+
+echo "================================================================================"
+echo "Job: ${SLURM_JOB_NAME:-local} | Outer Fold: ${FOLD}/4 | Node: $(hostname)"
+echo "CPUs: ${SLURM_CPUS_PER_TASK:-12} | Models: ${MODELS:-Vectorized-ElasticNet}"
+echo "Start Time: $(date)"
+echo "================================================================================"
+
+module purge
+source "${REPO_ROOT}/.venv/bin/activate"
+cd "${SCRIPT_DIR}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export NUMEXPR_NUM_THREADS=1
+
+OVERWRITE_FLAG=""
+if [ "${OVERWRITE:-0}" = "1" ]; then
+    OVERWRITE_FLAG="--overwrite"
+fi
+
+python run_flat_baselines_eeg_cv.py \
+    --fold "${FOLD}" \
+    --outer-k 5 \
+    --models "${MODELS:-Vectorized-ElasticNet}" \
+    --enet-trials "${ENET_TRIALS:-40}" \
+    --n-jobs "${SLURM_CPUS_PER_TASK:-12}" \
+    ${OVERWRITE_FLAG}
+
+echo "Completed flat baselines for EEG-ADHD fold ${FOLD} at: $(date)"

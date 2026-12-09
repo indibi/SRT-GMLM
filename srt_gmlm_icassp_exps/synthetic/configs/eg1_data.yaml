@@ -1,0 +1,21 @@
+# Synthetic Experiment 1 (eg1) — Shared Dataset Generation Config
+# Generates realizations into data/synthetic/eg1/ in both .npz (Python) and .mat (MATLAB)
+# formats with identical precomputed train/val split indices.
+
+output_dir: "data/synthetic/eg1"
+
+seeds: [1, 10, 20, 30, 40, 50, 60, 70, 80, 90]
+cardinalities: [4, 8, 16]
+n_train_list: [400, 800, 1600, 3200]
+val_ratio: 0.2
+
+data:
+  regression_type: "logistic"
+  tensor_type: "sparse_low_tucker_rank"
+  dims: [30, 30, 30]
+  ranks: [3, 3, 3]
+  mode3_cardinality: 30
+  expanded: true
+  n_samples: 7000
+  n_test: 1000
+  dtype: "double"

@@ -1,0 +1,61 @@
+#!/bin/bash --login
+#SBATCH --job-name=eg1_v2_python
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=16
+#SBATCH --gpus=v100:4
+#SBATCH --mem=64G
+#SBATCH --time=24:00:00
+#SBATCH --output=./slurm_logs/%x-%A_%a.SLURMout
+#SBATCH --error=./slurm_logs/%x-%A_%a.SLURMerr
+#SBATCH --array=0-2
+
+# Python v2 Runner (SRT-GMLM + Vectorized GLM baselines) with Dask multi-GPU dispatch
+# and skip-if-completed checkpointing.
+# Usage (from srt_gmlm_icassp_exps/synthetic/):
+#   for s in 1 10 20 30 40 50 60 70 80 90; do sbatch slurm/run_python_v2.sb $s; done
+#   # Or single n_train on 1 GPU:
+#   sbatch --gpus=v100:1 --cpus-per-task=4 --mem=32G --time=12:00:00 slurm/run_python_v2.sb 1 --n-train 400
+
+set -euo pipefail
+
+CONFIGS=(
+    "eg1_v2_c4.yaml"
+    "eg1_v2_c8.yaml"
+    "eg1_v2_c16.yaml"
+)
+
+if [ -n "${SLURM_ARRAY_TASK_ID:-}" ]; then
+    CONFIG="${CONFIGS[$SLURM_ARRAY_TASK_ID]}"
+else
+    CONFIG="${1:-eg1_v2_c4.yaml}"
+fi
+
+SCRIPT_DIR="${SLURM_SUBMIT_DIR:-/mnt/research/ATD/SRT-GMLM/srt_gmlm_icassp_exps/synthetic}"
+if [ "$(basename "${SCRIPT_DIR}")" = "slurm" ]; then
+    SCRIPT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+fi
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+mkdir -p "${SCRIPT_DIR}/slurm_logs"
+
+module purge
+module load powertools CUDA/12.6.0
+source "${REPO_ROOT}/.venv/bin/activate"
+cd "${SCRIPT_DIR}"
+
+if [ -n "${1:-}" ]; then
+    if [[ "$1" == *.yaml ]]; then
+        CONFIG="$1"
+        SEED="${2:-1}"
+        EXTRA_ARGS=("${@:3}")
+    else
+        SEED="$1"
+        EXTRA_ARGS=("${@:2}")
+    fi
+else
+    SEED="${SEED:-1}"
+    EXTRA_ARGS=()
+fi
+
+python run_python_exp.py --config "${CONFIG}" --seeds "${SEED}" "${EXTRA_ARGS[@]}"
+echo "Finished at: $(date)"

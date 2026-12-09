@@ -26,7 +26,7 @@ dependencies = [
     "tqdm",
     "typer",
     "t-regs",
-    "mne[hdf]==1.12.1",
+    "mne==1.12.1",
     "optuna==4.8.0",
     "optuna-integration==4.8.0",
     "omegaconf==2.3.0",
@@ -39,7 +39,7 @@ dependencies = [
 requires-python = "==3.13.12"
 
 [tool.uv.sources]
-t-regs = { git = "https://github.com/indibi/t-regs.git", rev = "srt_gmlm_icassp" }
+t-regs = { git = "https://github.com/indibi/t-regs.git", tag = "icassp2027v2" }
 
 [tool.black]
 line-length = 99

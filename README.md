@@ -1,42 +1,8 @@
 ### Sparse and Low-Tucker Rank Generalized Multi-linear Model (SRT-GMLM)
-Repository of experiments on the `SRT-GMLM` model.
+Repository of experiments with the `SRT-GMLM` model on binary classification tasks (synthetic and EEG ADHD detection).
 
-Currently working on re-organizing and sharing the experimentation setup and scripts in an easily reproducible way. Please check back soon or feel free to reach out to me through indibimu@msu.edu.
+The results of the experiments are reported in:
+1. `srt_gmlm_icassp_exps/synthetic/notebooks/0.05-v2_results_comparison_report.ipynb`
+2. `srt_gmlm_icassp_exps/eeg_adhd/0.04-v2_eeg_adhd_cv5_comparison_report.ipynb`
 
-
-Experiments on Sparse and Low-Tucker Rank Generalized Multi-Linear Model
-
-## Repository Organization
-
-```mermaid
----
-config:
-    treeView:
-        showIcons: true
----
-
-treeView-beta
-	SRT-GMLM/
-		data/
-		srt_gmlm_icassp_exps/
-			synthetic/
-				configs/    # `.yaml` files specifying the experiment synthetic configurations.
-				results/    # Results of experiments and hyper-parameter searches.
-				slurm_logs/
-				notebooks/
-			eeg_adhd/
-				notebooks/
-					0.00-exploratory_data_analysis-0.ipynb   # Basic Exploratory Data Analysis for the ADHD EEG Dataset.
-                    0.01-pre_processing-1.ipynb     # A rundown of the basic pre-processing steps of the dataset.
-                    0.02-hyperparameter_search-2.ipynb  # The main script that was used to search for the SRT-GMLM sparsity hyper-parameter.
-                    0.03-models_comparison_and_reproduction.ipynb   # Notebook containing the comparison of the models.
-		.gitignore
-		README.md
-		Makefile
-		LICENSE
-        quickstart.ipynb
-```
-
-
---------
-
+Better navigation and quickstart documents will be added soon as well as description of the experiment settings for the repository.

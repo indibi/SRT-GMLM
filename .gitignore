@@ -1,5 +1,13 @@
+# logs
+*.SLURMerr
+*.SLURMout
+**/optuna_studies/
+
 # Data
 /data/
+external/
+*.npz
+*.mat
 
 # Mac OS-specific storage files
 .DS_Store

@@ -1,0 +1,71 @@
+#!/bin/bash --login
+#SBATCH --job-name=eg1_v2_enet
+#SBATCH --partition=general-short
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=32G
+#SBATCH --time=03:30:00
+#SBATCH --output=./slurm_logs/%x-%A_%a.SLURMout
+#SBATCH --error=./slurm_logs/%x-%A_%a.SLURMerr
+#SBATCH --array=0-29
+
+# CPU SLURM Job Array for pure sklearn LogisticRegression(solver="saga") + Optuna TPE (30 trials)
+# tuning (C, l1_ratio) jointly on synthetic eg1 v2 splits.
+#
+# 30 array tasks = 3 cardinalities (4, 8, 16) x 10 seeds (1, 10, ..., 90).
+# Runs 10 concurrent Optuna trials per n_train across 16 CPU cores (shared memory, zero copy).
+
+set -euo pipefail
+
+CARDS=(4 8 16)
+SEEDS=(1 10 20 30 40 50 60 70 80 90)
+
+TASK_ID="${SLURM_ARRAY_TASK_ID:-0}"
+CARD_IDX=$((TASK_ID % 3))
+SEED_IDX=$((TASK_ID / 3))
+CARD="${CARDS[$CARD_IDX]}"
+SEED="${SEEDS[$SEED_IDX]}"
+
+SCRIPT_DIR="${SLURM_SUBMIT_DIR:-/mnt/research/ATD/SRT-GMLM/srt_gmlm_icassp_exps/synthetic}"
+if [ "$(basename "${SCRIPT_DIR}")" = "slurm" ]; then
+    SCRIPT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+fi
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+ROWS_DIR="${SCRIPT_DIR}/results/v2/elasticnet_rows"
+STUDIES_DIR="${SCRIPT_DIR}/results/v2/optuna_studies"
+mkdir -p "${SCRIPT_DIR}/slurm_logs" "${ROWS_DIR}" "${STUDIES_DIR}"
+
+echo "================================================================================"
+echo "Job Name:   ${SLURM_JOB_NAME:-local} | Task: ${TASK_ID} -> c=${CARD}, seed=${SEED}"
+echo "Node:       $(hostname)"
+echo "CPUs:       ${SLURM_CPUS_PER_TASK:-16}"
+echo "Start Time: $(date)"
+echo "================================================================================"
+
+module purge
+source "${REPO_ROOT}/.venv/bin/activate"
+cd "${SCRIPT_DIR}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export NUMEXPR_NUM_THREADS=1
+
+OVERWRITE_FLAG=""
+if [ "${OVERWRITE:-0}" = "1" ]; then
+    OVERWRITE_FLAG="--overwrite"
+fi
+
+python python_models/run_elasticnet_v2.py \
+    --cardinality "${CARD}" \
+    --seed "${SEED}" \
+    --n-train-list "400,800,1600,3200" \
+    --n-trials "${ENET_TRIALS:-30}" \
+    --selection-metric "${SELECTION_METRIC:-val_au_roc}" \
+    --n-jobs "${ENET_JOBS:-10}" \
+    --rows-dir "${ROWS_DIR}" \
+    --studies-dir "${STUDIES_DIR}" \
+    ${OVERWRITE_FLAG}
+
+echo "Finished sklearn+Optuna ElasticNet for c=${CARD}, seed=${SEED} at: $(date)"

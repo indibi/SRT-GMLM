@@ -1,0 +1,78 @@
+#!/bin/bash --login
+#SBATCH --job-name=eeg_v2_tucker
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=16
+#SBATCH --gpus=4
+#SBATCH --mem=48G
+#SBATCH --time=03:30:00
+#SBATCH --output=./slurm_logs/%x-%A_%a.SLURMout
+#SBATCH --error=./slurm_logs/%x-%A_%a.SLURMerr
+#SBATCH --array=0-4
+
+# GPU SLURM Array for EEG-ADHD Nested 5x3 CV (all 5 Tucker-GMLM models per fold in parallel):
+#   cuda:0 -> SRT-GMLM             (35 joint Optuna trials x 3 inner folds + refit)
+#   cuda:1 -> SRT-GMLM-Fused       (35 joint Optuna trials x 3 inner folds + refit)
+#   cuda:2 -> SRT-GMLM-SparseFused (40 joint Optuna trials x 3 inner folds + refit)
+#   cuda:3 -> Tucker-GMLM (6 ranks) + RT-GMLM (30 joint Optuna trials)
+
+set -euo pipefail
+
+FOLD="${SLURM_ARRAY_TASK_ID:-0}"
+SCRIPT_DIR="${SLURM_SUBMIT_DIR:-/mnt/research/ATD/SRT-GMLM/srt_gmlm_icassp_exps/eeg_adhd/v2}"
+if [ "$(basename "${SCRIPT_DIR}")" = "slurm" ]; then
+    SCRIPT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+fi
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+mkdir -p "${SCRIPT_DIR}/slurm_logs"
+
+echo "================================================================================"
+echo "Job: ${SLURM_JOB_NAME:-local} | Outer Fold: ${FOLD}/4 | Node: $(hostname)"
+echo "CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-unset}"
+echo "Start Time: $(date)"
+echo "================================================================================"
+
+module purge
+module load powertools CUDA/12.6.0
+source "${REPO_ROOT}/.venv/bin/activate"
+cd "${SCRIPT_DIR}"
+
+export OMP_NUM_THREADS=4
+export MKL_NUM_THREADS=4
+export WANDB_MODE=disabled
+
+OVERWRITE_FLAG=""
+if [ "${OVERWRITE:-0}" = "1" ]; then
+    OVERWRITE_FLAG="--overwrite"
+fi
+
+PIDS=()
+
+python run_tucker_eeg_cv.py --model SRT-GMLM --fold "${FOLD}" --device cuda:0 ${OVERWRITE_FLAG} &
+PIDS+=($!)
+
+python run_tucker_eeg_cv.py --model SRT-GMLM-Fused --fold "${FOLD}" --device cuda:1 ${OVERWRITE_FLAG} &
+PIDS+=($!)
+
+python run_tucker_eeg_cv.py --model SRT-GMLM-SparseFused --fold "${FOLD}" --device cuda:2 ${OVERWRITE_FLAG} &
+PIDS+=($!)
+
+(
+    python run_tucker_eeg_cv.py --model Tucker-GMLM --fold "${FOLD}" --device cuda:3 ${OVERWRITE_FLAG}
+    python run_tucker_eeg_cv.py --model RT-GMLM --fold "${FOLD}" --device cuda:3 ${OVERWRITE_FLAG}
+) &
+PIDS+=($!)
+
+FAIL=0
+for pid in "${PIDS[@]}"; do
+    if ! wait "${pid}"; then
+        FAIL=1
+    fi
+done
+
+if [ "${FAIL}" -ne 0 ]; then
+    echo "ERROR: One or more GPU sub-tasks failed on outer fold ${FOLD}." >&2
+    exit 1
+fi
+
+echo "Completed all 5 Tucker-GMLM models for EEG-ADHD fold ${FOLD} at: $(date)"

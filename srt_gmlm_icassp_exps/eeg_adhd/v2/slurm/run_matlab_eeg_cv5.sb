@@ -1,0 +1,41 @@
+#!/bin/bash --login
+#SBATCH --job-name=eeg_v2_matlab
+#SBATCH --partition=general-short
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=16G
+#SBATCH --time=03:30:00
+#SBATCH --output=./slurm_logs/%x-%A_%a.SLURMout
+#SBATCH --error=./slurm_logs/%x-%A_%a.SLURMerr
+#SBATCH --array=0-4
+
+# CPU SLURM Array for MATLAB TensorReg + SparseReg on EEG-ADHD Nested 5x3 CV:
+#   MatrixReg (nuclear norm), Sparse-CP-GLM (L1, enet/1), Ridge-CP-GLM (L2, enet/2).
+
+set -euo pipefail
+
+FOLD="${SLURM_ARRAY_TASK_ID:-0}"
+SCRIPT_DIR="${SLURM_SUBMIT_DIR:-/mnt/research/ATD/SRT-GMLM/srt_gmlm_icassp_exps/eeg_adhd/v2}"
+if [ "$(basename "${SCRIPT_DIR}")" = "slurm" ]; then
+    SCRIPT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+fi
+mkdir -p "${SCRIPT_DIR}/slurm_logs"
+
+echo "================================================================================"
+echo "Job: ${SLURM_JOB_NAME:-local} | Outer Fold: ${FOLD}/4 | Node: $(hostname)"
+echo "Start Time: $(date)"
+echo "================================================================================"
+
+module purge
+module load GCC/12.3.0 MATLAB/2025b
+cd "${SCRIPT_DIR}"
+
+OVERWRITE_BOOL="false"
+if [ "${OVERWRITE:-0}" = "1" ]; then
+    OVERWRITE_BOOL="true"
+fi
+
+matlab -batch "addpath('${SCRIPT_DIR}'); run_matlab_eeg_cv(${FOLD}, 5, '', '', ${OVERWRITE_BOOL});"
+
+echo "Completed MATLAB EEG-ADHD fold ${FOLD} at: $(date)"

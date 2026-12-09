@@ -6,8 +6,6 @@
 #SBATCH --gpus=v100:4
 #SBATCH --mem=64G
 #SBATCH --time=24:00:00
-#SBATCH --mail-type=ALL
-#SBATCH --mail-user=indibimu@msu.edu
 #SBATCH --output=./slurm_logs/%x-%A_%a.SLURMout
 #SBATCH --error=./slurm_logs/%x-%A_%a.SLURMerr
 #SBATCH --array=0-2

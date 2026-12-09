@@ -1,0 +1,141 @@
+#!/bin/bash --login
+#SBATCH --job-name=eg1_v2_optuna
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=16
+#SBATCH --gpus=v100:4
+#SBATCH --mem=48G
+#SBATCH --time=02:00:00
+#SBATCH --output=./slurm_logs/%x-%A_%a.SLURMout
+#SBATCH --error=./slurm_logs/%x-%A_%a.SLURMerr
+#SBATCH --array=0-29
+
+# GPU SLURM Job Array for Optuna Hyperparameter Tuning of Improved:
+#   1. Tucker-GMLM (25 trials, independent ranks [1..5]^3, tau=0, ldas=0)
+#   2. RT-GMLM     (30 trials, independent ranks [1..5]^3 + tau in [1e-6, 1.0], ldas=0)
+#   3. SRT-GMLM    (30 trials, inherits best_ranks from RT-GMLM, tau + lda_1, lda_2 in [5e-4, 0.15], lda_3=0)
+#
+# 30 array tasks = 3 cardinalities (4, 8, 16) x 10 seeds (1, 10, ..., 90).
+# Each task uses 4 V100 GPUs in parallel (cuda:0..3 -> n_train = 400, 800, 1600, 3200).
+# Each (model, c, seed, n_train) writes its own atomic CSV under results/v2/optuna_rows/
+# (zero NFS write races); aggregate with python_models/collect_optuna_results.py.
+
+set -euo pipefail
+
+CARDS=(4 8 16)
+SEEDS=(1 10 20 30 40 50 60 70 80 90)
+N_TRAINS=(400 800 1600 3200)
+
+TASK_ID="${SLURM_ARRAY_TASK_ID:-0}"
+CARD_IDX=$((TASK_ID % 3))
+SEED_IDX=$((TASK_ID / 3))
+CARD="${CARDS[$CARD_IDX]}"
+SEED="${SEEDS[$SEED_IDX]}"
+
+SCRIPT_DIR="${SLURM_SUBMIT_DIR:-/mnt/research/ATD/SRT-GMLM/srt_gmlm_icassp_exps/synthetic}"
+if [ "$(basename "${SCRIPT_DIR}")" = "slurm" ]; then
+    SCRIPT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+fi
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+ROWS_DIR="${SCRIPT_DIR}/results/v2/optuna_rows"
+STUDIES_DIR="${SCRIPT_DIR}/results/v2/optuna_studies"
+mkdir -p "${SCRIPT_DIR}/slurm_logs" "${ROWS_DIR}" "${STUDIES_DIR}"
+
+echo "================================================================================"
+echo "Job Name:             ${SLURM_JOB_NAME:-local} | Task: ${TASK_ID} -> c=${CARD}, seed=${SEED}"
+echo "Node:                 $(hostname)"
+echo "CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-unset}"
+echo "Start Time:           $(date)"
+echo "================================================================================"
+
+module purge
+module load powertools CUDA/12.6.0
+source "${REPO_ROOT}/.venv/bin/activate"
+cd "${SCRIPT_DIR}"
+
+export OMP_NUM_THREADS=4
+export MKL_NUM_THREADS=4
+if [ -z "${WANDB_PROJECT:-}" ]; then
+    export WANDB_MODE=disabled
+fi
+
+PRESET="${PRESET:-relaxed}"
+MAX_IT="${MAX_IT:-30}"
+SEL_METRIC="${SELECTION_METRIC:-val_au_roc}"
+TUCKER_TRIALS="${TUCKER_TRIALS:-25}"
+RT_TRIALS="${RT_TRIALS:-30}"
+SRT_TRIALS="${SRT_TRIALS:-30}"
+OVERWRITE_FLAG=""
+if [ "${OVERWRITE:-0}" = "1" ]; then
+    OVERWRITE_FLAG="--overwrite"
+fi
+
+run_one_n_train() {
+    local gpu_idx="$1"
+    local n_tr="$2"
+    local dev="cuda:${gpu_idx}"
+    local log_prefix="[c=${CARD} s=${SEED} n=${n_tr} ${dev}]"
+
+    local tk_csv="${ROWS_DIR}/Tucker-GMLM_c${CARD}_s${SEED}_n${n_tr}.csv"
+    local rt_csv="${ROWS_DIR}/RT-GMLM_c${CARD}_s${SEED}_n${n_tr}.csv"
+    local srt_csv="${ROWS_DIR}/SRT-GMLM_c${CARD}_s${SEED}_n${n_tr}.csv"
+
+    if [ ! -f "${tk_csv}" ] || [ -n "${OVERWRITE_FLAG}" ]; then
+        echo "${log_prefix} Starting Tucker-GMLM (${TUCKER_TRIALS} trials)..."
+        python python_models/tune_tucker_gmlm.py \
+            --cardinality "${CARD}" --seed "${SEED}" --n-train "${n_tr}" \
+            --n-trials "${TUCKER_TRIALS}" --preset "${PRESET}" --max-it "${MAX_IT}" \
+            --selection-metric "${SEL_METRIC}" --device "${dev}" \
+            --storage-dir "${STUDIES_DIR}" --results-csv "${tk_csv}" \
+            ${OVERWRITE_FLAG}
+    else
+        echo "${log_prefix} Skipping Tucker-GMLM (already exists)."
+    fi
+
+    if [ ! -f "${rt_csv}" ] || [ -n "${OVERWRITE_FLAG}" ]; then
+        echo "${log_prefix} Starting RT-GMLM (${RT_TRIALS} trials)..."
+        python python_models/tune_rt_gmlm.py \
+            --cardinality "${CARD}" --seed "${SEED}" --n-train "${n_tr}" \
+            --n-trials "${RT_TRIALS}" --preset "${PRESET}" --max-it "${MAX_IT}" \
+            --selection-metric "${SEL_METRIC}" --device "${dev}" \
+            --storage-dir "${STUDIES_DIR}" --results-csv "${rt_csv}" \
+            ${OVERWRITE_FLAG}
+    else
+        echo "${log_prefix} Skipping RT-GMLM (already exists)."
+    fi
+
+    if [ ! -f "${srt_csv}" ] || [ -n "${OVERWRITE_FLAG}" ]; then
+        echo "${log_prefix} Starting SRT-GMLM (${SRT_TRIALS} trials, inheriting RT-GMLM best_ranks)..."
+        python python_models/tune_srt_gmlm.py \
+            --cardinality "${CARD}" --seed "${SEED}" --n-train "${n_tr}" \
+            --n-trials "${SRT_TRIALS}" --lda-min 5e-4 --lda-max 0.15 \
+            --preset "${PRESET}" --max-it "${MAX_IT}" \
+            --selection-metric "${SEL_METRIC}" --device "${dev}" \
+            --storage-dir "${STUDIES_DIR}" --results-csv "${srt_csv}" \
+            ${OVERWRITE_FLAG}
+    else
+        echo "${log_prefix} Skipping SRT-GMLM (already exists)."
+    fi
+
+    echo "${log_prefix} Completed all 3 models!"
+}
+
+PIDS=()
+for idx in 0 1 2 3; do
+    run_one_n_train "${idx}" "${N_TRAINS[$idx]}" &
+    PIDS+=($!)
+done
+
+FAIL=0
+for pid in "${PIDS[@]}"; do
+    if ! wait "${pid}"; then
+        FAIL=1
+    fi
+done
+
+if [ "${FAIL}" -ne 0 ]; then
+    echo "ERROR: One or more GPU sub-tasks failed for c=${CARD}, seed=${SEED}." >&2
+    exit 1
+fi
+
+echo "Finished all 4 n_train values for c=${CARD}, seed=${SEED} at: $(date)"

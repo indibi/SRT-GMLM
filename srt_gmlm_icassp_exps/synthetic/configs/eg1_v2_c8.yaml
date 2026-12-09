@@ -1,0 +1,89 @@
+hdr:
+  project: 'sparse_tregs_synth_v2'
+  group: 'eg1'
+  name: 'spltr_logreg_c8_v2'
+  tags: ['logistic_regression', 'sparse', 'low-trank', 'v2']
+  notes: |
+    Experiment 1 (v2): Sparse & Low-Tucker-Rank Tensor Logistic Regression
+    Cardinality: [8, 8, 30], Ground-truth Tucker rank: [3, 3, 3], Dims: [30, 30, 30].
+    Consumes pre-generated data/synthetic/eg1/ splits shared identically across Python and MATLAB.
+
+data_dir: 'data/synthetic/eg1'
+results_subdir: 'results/v2'
+cardinality: 8
+n_train_list: [400, 800, 1600, 3200]
+selection_metric: 'val_au_roc'
+support_threshold: 1.0e-3
+
+models:
+  srt_gmlm:
+    model_name: 'srt_gmlm'
+    ranks_candidates:
+      - [1, 1, 1]
+      - [2, 2, 2]
+      - [3, 3, 3]
+      - [4, 4, 4]
+      - [5, 5, 5]
+    tau_range: [1.0e-6, 1.0e-5, 1.0e-4, 1.0e-3, 5.0e-3, 1.0e-2, 5.0e-2, 1.0e-1, 1.0]
+    ldas_ranges:
+      - [1.0e-6, 1.0e-5, 5.0e-5, 1.0e-4, 5.0e-4, 1.0e-3, 5.0e-3, 1.0e-2, 2.0e-2, 5.0e-2, 1.0e-1, 5.0e-1]
+      - [1.0e-6, 1.0e-5, 5.0e-5, 1.0e-4, 5.0e-4, 1.0e-3, 5.0e-3, 1.0e-2, 2.0e-2, 5.0e-2, 1.0e-1, 5.0e-1]
+      - [0.0]
+    bcd_cfg:
+      regression_type: 'logistic'
+      max_it: 90
+      max_time: 3500
+      min_gradient_norm: 1.0e-5
+      init_with_hosvd_of_grad: false
+      init_with_lbfgs_full_glm: true
+      fit_intercept: false
+    lbfgs_config: '${lbfgs_cfg}'
+    rada_cfg: '${rada_rgd_cfg}'
+    verbosity: 1
+
+  lasso:
+    model_name: 'vectorized_lasso'
+    benchmark_cfg:
+      C_range: [1.0e-6, 1.0e-5, 1.0e-4, 1.0e-3, 1.0e-2, 1.0e-1, 1.0, 10.0, 100.0]
+      max_iter: 1000
+
+  elastic_net:
+    model_name: 'vectorized_elasticnet'
+    benchmark_cfg:
+      C_range: [1.0e-4, 1.0e-3, 5.0e-3, 1.0e-2, 3.0e-2, 5.0e-2, 1.0e-1, 3.0e-1, 1.0, 10.0, 100.0]
+      l1_ratio_range: [0.0, 0.2, 0.4, 0.6, 0.8, 0.95, 1.0]
+      max_iter: 500
+      tol: 1.0e-4
+      fit_intercept: false
+
+  ridge:
+    model_name: 'vectorized_ridge'
+    benchmark_cfg:
+      C_range: [1.0e-6, 1.0e-5, 1.0e-4, 1.0e-3, 1.0e-2, 1.0e-1, 1.0, 10.0, 100.0]
+      max_iter: 1000
+
+lbfgs_cfg:
+  max_iter: 300
+  tolerance_grad: 1.0e-8
+  tolerance_change: 1.0e-9
+  line_search_fn: 'strong_wolfe'
+
+rada_rgd_cfg:
+  c1: 0.1
+  max_it: 1000
+  Tk: 10
+  max_line_search: 25
+  rho: 1.5
+  tau_1: 0.999
+  tau_2: 0.9
+  zeta: 1.0
+  zeta_BB_min: 1.0e-12
+  zeta_BB_max: 1.0e12
+  eps: 1.0e-7
+  max_time: 1500
+  max_function_evals: 400000
+  verbosity: 0
+  eps_floor: 1.0e-12
+  eps_anneal_factor: 0.1
+  max_it_ceil: 20000
+  max_it_growth: 4

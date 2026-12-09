@@ -1,0 +1,64 @@
+#!/bin/bash --login
+#SBATCH --job-name=eg1_v2_matlab
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=32G
+#SBATCH --time=04:00:00
+#SBATCH --output=./slurm_logs/%x-%A_%a.SLURMout
+#SBATCH --error=./slurm_logs/%x-%A_%a.SLURMerr
+#SBATCH --array=0-29
+
+# CPU-only SLURM Job Array for MATLAB TensorReg models (CP-GLM, Sparse-CP-GLM, TuckerReg).
+# 30 tasks = 3 cardinalities (4, 8, 16) x 10 seeds (1, 10, ..., 90), each running all
+# 4 sample sizes n_train in [400, 800, 1600, 3200] with skip-if-completed checkpointing.
+#
+# Memory note: TensorReg precomputes 3 mode-unfoldings Md{1..3} + Mn (~3-5 GB at n_train=3200);
+# 32G provides generous headroom.
+#
+# Usage (from srt_gmlm_icassp_exps/synthetic/):
+#   sbatch slurm/run_matlab_v2.sb                  # all 30 (c, seed) pairs
+#   sbatch --array=0-2 slurm/run_matlab_v2.sb      # seed=1 across c=4,8,16
+#   # After completion, aggregate all raw .mat files into unified CSVs:
+#   python matlab_models/collect_matlab_results.py
+
+set -euo pipefail
+
+CARDS=(4 8 16)
+SEEDS=(1 10 20 30 40 50 60 70 80 90)
+
+TASK_ID="${SLURM_ARRAY_TASK_ID:-0}"
+CARD_IDX=$((TASK_ID % 3))
+SEED_IDX=$((TASK_ID / 3))
+CARD="${CARDS[$CARD_IDX]}"
+SEED="${SEEDS[$SEED_IDX]}"
+
+SCRIPT_DIR="${SLURM_SUBMIT_DIR:-/mnt/research/ATD/SRT-GMLM/srt_gmlm_icassp_exps/synthetic}"
+if [ "$(basename "${SCRIPT_DIR}")" = "slurm" ]; then
+    SCRIPT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+fi
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+DATA_DIR="${REPO_ROOT}/data/synthetic/eg1"
+RAW_OUT_DIR="${SCRIPT_DIR}/results/v2/matlab_raw"
+
+mkdir -p "${SCRIPT_DIR}/slurm_logs" "${RAW_OUT_DIR}"
+
+echo "================================================================================"
+echo "Job Name:    ${SLURM_JOB_NAME:-local} | Task: ${TASK_ID} -> c=${CARD}, seed=${SEED}"
+echo "Node:        $(hostname)"
+echo "Data Dir:    ${DATA_DIR}"
+echo "Output Dir:  ${RAW_OUT_DIR}"
+echo "Start Time:  $(date)"
+echo "================================================================================"
+
+module purge
+module load GCC/12.3.0 MATLAB/2025b
+
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-4}"
+
+SEL_METRIC="${SELECTION_METRIC:-val_au_roc}"
+N_TRAIN_VEC="${N_TRAIN_VEC:-[400, 800, 1600, 3200]}"
+
+matlab -batch "addpath('${SCRIPT_DIR}/matlab_models'); opts=struct('selection_metric','${SEL_METRIC}'); run_tensorreg_eg1('${DATA_DIR}','${RAW_OUT_DIR}',${CARD},${SEED},${N_TRAIN_VEC},opts);"
+
+echo "Finished MATLAB run at: $(date)"
